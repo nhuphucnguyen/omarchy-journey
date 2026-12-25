@@ -1,6 +1,28 @@
 # aurora-omarchy
 
-My custom configuration for Omarchy on an ARM Mac.
+My configuration and notes for running Omarchy on an Apple Silicon Mac with
+Aurora, after moving from macOS. Each fix is written up with its cause, the
+solution, and how to check it.
+
+## System
+
+| | |
+|---|---|
+| Mac | MacBook Pro (14-inch, M1 Pro, 2021), `j314s` |
+| OS | Arch Linux ARM with Aurora |
+| Omarchy | 4.6.1 |
+| Kernel | 7.3.0-1-100-ARCH |
+
+Versions as of 2026-12-25.
+
+## Fixes and changes
+
+| Topic | What | Applied by |
+|---|---|---|
+| [Touchpad](docs/touchpad.md) | Scroll in the same direction as macOS | `install.sh` |
+| [Audio](docs/audio.md) | Fix no sound from the built-in speakers | By hand |
+
+## Install
 
 Files under `config/` mirror `~/.config`. To link them into place:
 
@@ -9,8 +31,5 @@ Files under `config/` mirror `~/.config`. To link them into place:
 ```
 
 The script is safe to re-run and backs up any file it replaces as
-`<file>.bak.<timestamp>`.
-
-## Changes
-
-- `config/hypr/input.lua`: natural touchpad scrolling, like macOS
+`<file>.bak.<timestamp>`. Keep this repo where it is, or run the script again
+after moving it, because the links point here.
