@@ -33,3 +33,20 @@ Files under `config/` mirror `~/.config`. To link them into place:
 The script is safe to re-run and backs up any file it replaces as
 `<file>.bak.<timestamp>`. Keep this repo where it is, or run the script again
 after moving it, because the links point here.
+
+## Omarchy updates
+
+`omarchy update` replaces `/usr/share/omarchy`, so nothing here edits that
+folder. Our changes live in `~/.config`, which loads after Omarchy's defaults.
+
+After an update, check that everything is still in place:
+
+```bash
+git status              # shows whether an update edited a linked file
+./install.sh            # restores any missing links
+hyprctl configerrors    # should print nothing
+```
+
+`omarchy refresh hyprland` and `omarchy reinstall` are different: they reset
+configs to the defaults, and write through the links into this repo. To get our
+version back, run `git restore config/` and then `./install.sh`.

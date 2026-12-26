@@ -58,13 +58,22 @@ hl.config({
   },
 })
 
--- Three-finger swipe between workspaces, like macOS: left goes to the next one,
--- right to the previous one. Omarchy's defaults are the other way around, and
--- have to be unset first.
-hl.gesture({ fingers = 3, direction = "left", action = "unset" })
-hl.gesture({ fingers = 3, direction = "right", action = "unset" })
-hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ workspace = "r+1" })) end })
-hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ workspace = "r-1" })) end })
+-- Swipe between workspaces in the direction the touchpad scrolls. With natural
+-- scrolling on, left goes to the next workspace, like macOS; with it off, left
+-- goes to the previous one, like Omarchy's defaults. Three fingers switch
+-- workspace, four take the active window along. Omarchy's own gestures have to
+-- be unset first.
+local function swipe_workspace(direction)
+  local natural = hl.get_config("input.touchpad.natural_scroll") == true
+  return ((direction == "left") == natural) and "r+1" or "r-1"
+end
+
+for _, direction in ipairs({ "left", "right" }) do
+  hl.gesture({ fingers = 3, direction = direction, action = "unset" })
+  hl.gesture({ fingers = 4, direction = direction, action = "unset" })
+  hl.gesture({ fingers = 3, direction = direction, action = function() hl.dispatch(hl.dsp.focus({ workspace = swipe_workspace(direction) })) end })
+  hl.gesture({ fingers = 4, direction = direction, action = function() hl.dispatch(hl.dsp.window.move({ workspace = swipe_workspace(direction) })) end })
+end
 
 -- Ignore the touchpad's three-finger tap. It is a middle click, which pastes
 -- the last selected text in most apps. Limited to the touchpad, so a mouse's
