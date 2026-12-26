@@ -19,7 +19,7 @@ Versions as of 2026-12-25.
 
 | Topic | What | Applied by |
 |---|---|---|
-| [Touchpad](docs/touchpad.md) | Scroll in the same direction as macOS | `install.sh` |
+| [Touchpad](docs/touchpad.md) | Scroll and swipe between workspaces in the same direction as macOS | `install.sh` |
 | [Audio](docs/audio.md) | Fix no sound from the built-in speakers | By hand |
 
 ## Install

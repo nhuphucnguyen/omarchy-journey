@@ -58,6 +58,14 @@ hl.config({
   },
 })
 
+-- Three-finger swipe between workspaces, like macOS: left goes to the next one,
+-- right to the previous one. Omarchy's defaults are the other way around, and
+-- have to be unset first.
+hl.gesture({ fingers = 3, direction = "left", action = "unset" })
+hl.gesture({ fingers = 3, direction = "right", action = "unset" })
+hl.gesture({ fingers = 3, direction = "left", action = function() hl.dispatch(hl.dsp.focus({ workspace = "r+1" })) end })
+hl.gesture({ fingers = 3, direction = "right", action = function() hl.dispatch(hl.dsp.focus({ workspace = "r-1" })) end })
+
 -- Ignore the touchpad's three-finger tap. It is a middle click, which pastes
 -- the last selected text in most apps. Limited to the touchpad, so a mouse's
 -- middle button keeps working. Find your touchpad's name with: hyprctl devices
