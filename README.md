@@ -23,6 +23,7 @@ Versions as of 2026-12-25.
 | [Audio](docs/audio.md) | Fix no sound from the built-in speakers | Apple Silicon (`j314s` / `AID8`) | By hand |
 | [Sleep](docs/sleep.md) | Track ~0.6 W overnight sleep drain (`dp2hdmi-pwren` on `27.2`) | Apple Silicon (`j314s`, fw `27.2`) | Investigating |
 | [Agents panel](docs/agents.md) | Show percentage left on subscription limit meters in the top bar | Any Omarchy | By hand |
+| [Gemini limits](docs/gemini.md) | Fix Gemini (Antigravity) sign-in and missing limits in the Agents panel | Omarchy 4.6.x with `agy` 1.6 | `patch-agy.sh` |
 
 ## Install
 
@@ -40,12 +41,15 @@ after moving it, because the links point here.
 
 `omarchy update` replaces `/usr/share/omarchy`, so nothing here edits that
 folder. Our changes live in `~/.config`, which loads after Omarchy's defaults.
+The one exception is `patch-agy.sh`, which patches three Omarchy scripts in
+`/usr/bin` and has to be run again after an update.
 
 After an update, check that everything is still in place:
 
 ```bash
 git status              # shows whether an update edited a linked file
 ./install.sh            # restores any missing links
+./patch-agy.sh          # re-applies the Gemini fix if it's still needed
 hyprctl configerrors    # should print nothing
 ```
 

@@ -1,0 +1,185 @@
+diff --git a/bin/omarchy-agent-account-add b/bin/omarchy-agent-account-add
+index 40a01163c5fd..7ab5c15c4785 100755
+--- a/bin/omarchy-agent-account-add
++++ b/bin/omarchy-agent-account-add
+@@ -72,7 +72,9 @@ claude) provider="claude"; name="Claude"; app="Claude Code"; site="claude.ai"; h
+ codex) provider="codex"; name="Codex"; app="Codex"; site="chatgpt.com"; home_env="CODEX_HOME"; accounts=true ;;
+ grok) provider="grok"; name="Grok"; app="Grok Build"; site="x.ai"; home_env="GROK_HOME"; accounts=true ;;
+ # A Gemini subscription is signed in to through Antigravity, its harness.
+-agy | gemini) provider="agy"; name="Gemini"; app="Antigravity"; login_command=(agy acp --login) ;;
++# agy 1.6 signs in through `agy login`; older releases only have
++# `agy acp --login`, chosen below once the CLI is installed.
++agy | gemini) provider="agy"; name="Gemini"; app="Antigravity" ;;
+ muse) provider="muse"; name="Muse"; app="Muse Code"; login_command=(muse login) ;;
+ # One OpenCode Console sign-in covers Zen and Go.
+ opencode) provider="opencode"; name="OpenCode"; app="OpenCode"; login_command=(opencode auth login opencode --method device) ;;
+@@ -399,10 +401,17 @@ key_login() {
+ # adding it and signing in again are the same login. The CLI's whole output
+ # goes to the panel, which shows the code it prints to confirm in the browser.
+ if [[ $accounts == "false" ]]; then
+-  # Gemini's page ends on a code to paste back, and a key is all there is to
+-  # a key's sign-in; the panel shows a field for either, under what it's for.
+-  if [[ $events == "true" && $provider == "agy" ]]; then
+-    printf '@@omarchy paste %s\n' "$(omarchy-i18n agents.pasteSignInCode)"
++  # Gemini's older page ends on a code to paste back; current agy finishes
++  # the sign-in in the browser and needs no pasted code.
++  if [[ $provider == "agy" ]]; then
++    if agy_login_help=$(agy help login 2>&1) && [[ $agy_login_help == *"Usage: agy login"* ]]; then
++      login_command=(agy login)
++    else
++      login_command=(agy acp --login)
++      if [[ $events == "true" ]]; then
++        printf '@@omarchy paste %s\n' "$(omarchy-i18n agents.pasteSignInCode)"
++      fi
++    fi
+   fi
+   if [[ -z $key_provider ]]; then
+     say "$(omarchy-i18n agents.signInBrowser "$name")"
+diff --git a/bin/omarchy-agent-account-remove b/bin/omarchy-agent-account-remove
+index 2532d59ea951..1a5c012ff173 100755
+--- a/bin/omarchy-agent-account-remove
++++ b/bin/omarchy-agent-account-remove
+@@ -80,14 +80,15 @@ fi
+ # 0 when the keyring holds Gemini's sign-in, 1 when it doesn't (a quiet
+ # miss), 2 when the keyring couldn't be asked (it says why on stderr).
+ gemini_in_keyring() {
+-  local error
+-  if error=$(secret-tool lookup service gemini username antigravity 2>&1 >/dev/null); then
+-    return 0
+-  elif [[ -z $error ]]; then
+-    return 1
+-  else
+-    return 2
+-  fi
++  local username error found=1
++  for username in antigravity antigravity-unified; do
++    if error=$(secret-tool lookup service gemini username "$username" 2>&1 >/dev/null); then
++      found=0
++    elif [[ -n $error ]]; then
++      return 2
++    fi
++  done
++  return $found
+ }
+ 
+ hides=true
+@@ -99,8 +100,7 @@ claude | codex | grok)
+   [[ $(jq -r .last <<<"$account") == "true" ]] || hides=false
+   ;;
+ agy)
+-  # agy keeps its sign-in in the keyring, or in a file where there's none,
+-  # and has no logout of its own.
++  # Clear both generations of the local sign-in, including on older agy without logout.
+   gemini_in_keyring
+   keyring=$?
+   if (( keyring == 2 )); then
+@@ -108,13 +108,15 @@ agy)
+     exit 1
+   elif (( keyring == 0 )); then
+     secret-tool clear service gemini username antigravity 2>/dev/null
++    secret-tool clear service gemini username antigravity-unified 2>/dev/null
+     gemini_in_keyring
+     if (( $? != 1 )); then
+       echo "Couldn't clear Gemini's sign-in from the keyring." >&2
+       exit 1
+     fi
+   fi
+-  rm -f "${AGY_DIR:-$HOME/.gemini/antigravity-cli}/antigravity-oauth-token" || exit 1
++  rm -f "${AGY_DIR:-$HOME/.gemini/antigravity-cli}/antigravity-oauth-token" \
++    "${AGY_DIR:-$HOME/.gemini/antigravity-cli}/antigravity-oauth-token-unified" || exit 1
+   ;;
+ muse) muse logout >/dev/null || exit 1 ;;
+ cursor) cursor-agent logout >/dev/null || exit 1 ;;
+diff --git a/bin/omarchy-agent-usage-agy b/bin/omarchy-agent-usage-agy
+index 5db32520ee81..c226cc5837de 100755
+--- a/bin/omarchy-agent-usage-agy
++++ b/bin/omarchy-agent-usage-agy
+@@ -68,6 +68,10 @@ AUTH_HELP = "Run `agy` to sign in, or sign in to Antigravity in omp, pi, or open
+ # How each source of a sign-in is named when it needs attention.
+ SOURCE_NAMES = {"agy": "`agy`", "omp": "omp", "pi": "pi", "opencode": "opencode"}
+ DEFAULT_CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
++# agy 1.6 keeps its unified Google session in its own keyring entry and file;
++# older releases use the originals.
++KEYRING_USERS = ("antigravity", "antigravity-unified")
++TOKEN_FILES = ("antigravity-oauth-token", "antigravity-oauth-token-unified")
+ 
+ 
+ def app_root():
+@@ -114,22 +118,27 @@ def local_day(value):
+ # whether a refresh token stands behind it, and which kind of account it is.
+ # Without a Secret Service, agy keeps the same sign-in in a file of its own.
+ def login():
+-  try:
+-    raw = subprocess.check_output(
+-      ["secret-tool", "lookup", "service", "gemini", "username", "antigravity"],
+-      text=True, stderr=subprocess.DEVNULL, timeout=3,
+-    )
+-    data = json.loads(raw) if raw.strip() else None
+-  except Exception:
+-    data = None
+-  if not isinstance(data, dict):
+-    data = read_json(app_root() / "antigravity-oauth-token") or None
+-  if not isinstance(data, dict):
++  found = []
++  for username in KEYRING_USERS:
++    try:
++      raw = subprocess.check_output(
++        ["secret-tool", "lookup", "service", "gemini", "username", username],
++        text=True, stderr=subprocess.DEVNULL, timeout=3,
++      )
++      entry = json.loads(raw) if raw.strip() else None
++    except Exception:
++      entry = None
++    if isinstance(entry, dict):
++      found.append(entry)
++  if not found:
++    found = [entry for name in TOKEN_FILES if (entry := read_json(app_root() / name))]
++  data = pick_sign_in(found)
++  if data is None:
+     return None
+ 
+-  token = data.get("token") if isinstance(data.get("token"), dict) else {}
++  token = sign_in_token(data)
+   expires = parse_time(token.get("expiry") or data.get("expiry"))
+-  raw_tier = str(data.get("user_tier") or "").strip()
++  raw_tier = sign_in_tier(data)
+   return {
+     "source": "agy",
+     "accessToken": str(token.get("access_token") or data.get("access_token") or ""),
+@@ -141,6 +150,36 @@ def login():
+   }
+ 
+ 
++# agy's versions each keep an entry (and a file) for the same account: the
++# one with a refresh token that lasts longest is the sign-in it will use.
++# Entries for different accounts leave no telling whose limits agy reports.
++def pick_sign_in(found):
++  if len({sign_in_identity(entry) for entry in found}) > 1:
++    return None
++  return max(found, key=sign_in_rank) if found else None
++
++
++def sign_in_token(data):
++  token = data.get("token")
++  return token if isinstance(token, dict) else data
++
++
++def sign_in_identity(data):
++  claims = jwt_claims(data.get("id_token"))
++  email = str(data.get("id_token_email") or claims.get("email") or "")
++  return email.lower() or str(claims.get("sub") or sign_in_token(data).get("refresh_token") or "")
++
++
++def sign_in_tier(data):
++  return str(data.get("user_tier") or data.get("tier_display_name") or "").strip()
++
++
++def sign_in_rank(data):
++  token = sign_in_token(data)
++  expiry = parse_time(token.get("expiry"))
++  return (bool(token.get("refresh_token")), expiry.timestamp() if expiry else 0.0, bool(sign_in_tier(data)))
++
++
+ # omp, pi, and opencode's Antigravity plugin sign in with the same Google
+ # client agy uses, so the access tokens they keep reach the same plan and
+ # quota. Each refreshes its own token while it runs; these are only ever
