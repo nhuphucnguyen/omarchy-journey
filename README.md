@@ -21,6 +21,7 @@ Versions as of 2026-12-25.
 |---|---|---|
 | [Touchpad](docs/touchpad.md) | Scroll and swipe between workspaces in the same direction as macOS | `install.sh` |
 | [Audio](docs/audio.md) | Fix no sound from the built-in speakers | By hand |
+| [Sleep](docs/sleep.md) | Track ~0.6 W overnight sleep drain (`dp2hdmi-pwren` on `27.2`) | Investigating |
 
 ## Install
 
