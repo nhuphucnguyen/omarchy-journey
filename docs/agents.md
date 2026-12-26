@@ -1,6 +1,8 @@
 # Agents panel: show percentage left on limit meters
 
-**Date:** 2026-12-26
+- **Date:** 2026-12-26
+- **Applies to:** Any Omarchy machine (Omarchy shell widget; device-independent)
+- **Tested on:** MacBook Pro 14-inch (M1 Pro, 2021, `j314s`), Omarchy 4.6.1
 
 ## Problem
 

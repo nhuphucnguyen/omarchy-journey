@@ -1,6 +1,8 @@
 # Sleep: ~0.6 W overnight drain on deep sleep
 
-**Date:** 2026-12-26
+- **Date:** 2026-12-26
+- **Applies to:** Apple Silicon Macs with an onboard DP-to-HDMI converter (`dp2hdmi-pwren`) running `27.2` display firmware on `linux-aurora 7.3.0.aurora1-100`
+- **Tested on:** MacBook Pro 14-inch (M1 Pro, 2021, `j314s`), firmware `27.2` (`apple,firmware-compat = 27.2.0`)
 
 ## Symptom
 

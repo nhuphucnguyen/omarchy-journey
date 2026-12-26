@@ -1,5 +1,8 @@
 # Touchpad: scroll and swipe like macOS
 
+- **Applies to:** Any Omarchy machine with a touchpad (Hyprland config; device-independent)
+- **Tested on:** MacBook Pro 14-inch (M1 Pro, 2021, `j314s`), Omarchy 4.6.1
+
 ## Scroll direction
 
 **Date:** 2026-12-25

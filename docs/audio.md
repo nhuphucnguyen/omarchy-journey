@@ -1,6 +1,8 @@
 # Audio: no sound from the built-in speakers
 
-**Date:** 2026-12-25
+- **Date:** 2026-12-25
+- **Applies to:** Apple Silicon Macs on Aurora with `speakerguardd` v2 — specifically `j314s` speakers (`AID8`), where Aurora leaves protection off by default
+- **Tested on:** MacBook Pro 14-inch (M1 Pro, 2021, `j314s`), `aurora-audio 4.1.aurora2-37`
 
 ## Symptom
 
