@@ -1,0 +1,52 @@
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -6,8 +6,8 @@
+ import qs.Commons
+ import qs.Commons as Commons
+ import qs.Ui
+-import "../panels/elsewhen/Model.js" as Reorder
+-import "../panels/tailscale" as Tailscale
++import "file:///usr/share/omarchy/shell/plugins/panels/elsewhen/Model.js" as Reorder
++import "file:///usr/share/omarchy/shell/plugins/panels/tailscale" as Tailscale
+ 
+ Panel {
+   id: root
+@@ -3979,14 +3979,36 @@
+ 
+     Meter {
+       anchors.left: compactTitle.right
+-      anchors.right: compactValue.left
+-      anchors.rightMargin: Style.space(20)
++      anchors.right: compactPercent.left
++      anchors.rightMargin: Style.space(12)
+       anchors.verticalCenter: parent.verticalCenter
+       value: compact.window ? compact.window.percent : -1
+       alarming: compact.alarming
+       markers: compact.scoped
+     }
+ 
++    TextMetrics {
++      id: compactPercentMetrics
++      font.family: root.fontFamily
++      font.pixelSize: Style.font.bodySmall
++      text: "100%"
++    }
++
++    // Percentage of the window's allowance remaining.
++    Text {
++      id: compactPercent
++      width: Math.ceil(compactPercentMetrics.advanceWidth)
++      anchors.right: compactValue.left
++      anchors.rightMargin: Style.space(12)
++      anchors.verticalCenter: parent.verticalCenter
++      textFormat: Text.PlainText
++      horizontalAlignment: Text.AlignRight
++      text: compact.window ? Commons.I18n.formatNumber(Math.max(0, Math.min(100, Math.round((1 - compact.window.percent) * 100)))) + "%" : ""
++      color: compact.alarming ? root.urgent : root.dim
++      font.family: root.fontFamily
++      font.pixelSize: Style.font.bodySmall
++    }
++
+     // Sized to the widest time left ("19h 40m"), so every meter ends in the
+     // same place.
+     TextMetrics {
