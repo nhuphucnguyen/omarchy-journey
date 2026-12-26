@@ -30,6 +30,25 @@ hyprctl getoption input:touchpad:natural_scroll   # bool: true
 
 **Undo:** set `natural_scroll = false`.
 
+## Tap to click
+
+**Date:** 2026-12-26
+
+**Problem:** resting or brushing a finger on the touchpad clicked by accident.
+
+**Fix:** add `tap_to_click = false` to the same `touchpad` block in
+`config/hypr/input.lua`. Clicking now takes a physical press: one finger for
+left click, two for right click, three for middle click.
+
+**Check:**
+
+```bash
+hyprctl configerrors
+hyprctl getoption input:touchpad:tap-to-click   # bool: false
+```
+
+**Undo:** remove `tap_to_click = false`.
+
 ## Workspace swipes
 
 **Date:** 2026-12-26

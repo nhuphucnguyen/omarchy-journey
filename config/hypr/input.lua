@@ -49,11 +49,13 @@
 --   },
 -- })
 
--- Natural scrolling on the touchpad, like macOS.
+-- Natural scrolling on the touchpad, like macOS. Taps don't click, so resting
+-- or brushing a finger can't; press the touchpad down to click instead.
 hl.config({
   input = {
     touchpad = {
       natural_scroll = true,
+      tap_to_click = false,
     },
   },
 })
