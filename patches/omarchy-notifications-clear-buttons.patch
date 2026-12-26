@@ -1,0 +1,263 @@
+--- /dev/null
++++ b/ClearButton.qml
+@@ -0,0 +1,72 @@
++// Dismisses a batch of notifications, and says how many. It sits above the
++// deck, not below it: a long deck runs off the bottom of the screen.
++
++import QtQuick
++import qs.Commons
++import qs.Ui
++import qs.Commons as Commons
++
++Item {
++  id: button
++
++  property string label: ""             // translated, with %1 for the count
++  property int count: 0
++  property bool shown: false
++  // What the deck moves down by to make room, the gap included.
++  property real gap: 0
++  readonly property real room: shown ? height + gap : 0
++  readonly property bool hovered: area.containsMouse
++
++  signal clicked()
++
++  // Held while it fades out, so it does not count down to zero on the way.
++  property int drawnCount: 0
++  onCountChanged: if (count > 0) drawnCount = count
++  Component.onCompleted: drawnCount = count
++
++  width: implicitWidth
++  height: implicitHeight
++  implicitWidth: Math.ceil(labelText.implicitWidth) + Style.space(12) * 2 + plate.borderLeft + plate.borderRight
++  implicitHeight: Math.ceil(labelText.implicitHeight) + Style.space(6) * 2 + plate.borderTop + plate.borderBottom
++
++  enabled: shown
++  opacity: shown ? 1 : 0
++  Behavior on opacity {
++    NumberAnimation { duration: Style.duration(button.shown ? 180 : 120); easing.type: Easing.OutCubic }
++  }
++
++  BorderSurface {
++    id: plate
++    anchors.fill: parent
++    radius: Style.cornerRadius
++    color: Commons.Color.notifications.background
++    borderSpec: Border.surfaceSpec("notifications", "border", Commons.Color.notifications.border,
++                                   Math.max(1, Style.space(2)))
++  }
++
++  Rectangle {
++    anchors.fill: plate
++    anchors { leftMargin: plate.borderLeft; rightMargin: plate.borderRight
++              topMargin: plate.borderTop; bottomMargin: plate.borderBottom }
++    color: button.hovered ? Style.hoverFillFor(Commons.Color.notifications.text, Commons.Color.accent) : "transparent"
++    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
++  }
++
++  Text {
++    id: labelText
++    anchors.centerIn: parent
++    text: button.label.arg(Commons.I18n.formatNumber(button.drawnCount))
++    textFormat: Text.PlainText
++    color: button.hovered ? Commons.Color.notifications.text : Qt.darker(Commons.Color.notifications.text, 1.15)
++    font.family: Style.font.family
++    font.pixelSize: Style.font.body
++  }
++
++  MouseArea {
++    id: area
++    anchors.fill: parent
++    hoverEnabled: true
++    cursorShape: Qt.PointingHandCursor
++    onClicked: button.clicked()
++  }
++}
+--- a/Layout.js
++++ b/Layout.js
+@@ -10,6 +10,22 @@
+ 
+ function groupKeyFor(row) {
+   return String(row.groupKey || row.source || row.app || "?")
++}
++
++// The cards that can be read as things stand: the front of each closed deck and
++// every card of the open one, as far as they fit whole in `room`. The first
++// card counts even when it alone is taller than that.
++function readable(layout, openDeck, room) {
++  var out = []
++  for (var i = 0; i < layout.decks.length; i++) {
++    var deck = layout.decks[i]
++    var count = deck.key === openDeck ? deck.rows.length : 1
++    for (var r = 0; r < count; r++) {
++      var place = layout.placements[deck.rows[r].key]
++      if (out.length === 0 || place.y + place.height <= room) out.push(deck.rows[r].key)
++    }
++  }
++  return out
+ }
+ 
+ // Rows are newest-first. Returns:
+--- a/Service.qml
++++ b/Service.qml
+@@ -238,7 +238,7 @@
+   // settle into their measured height at once (a late icon, a re-wrap) instead
+   // of growing; while they are still dropping in, the move takes it up.
+   property var fresh: ({})
+-  onExpandedChanged: fresh = ({})
++  onExpandedChanged: { fresh = ({}); Qt.callLater(updateClearAll) }
+   property string arriving: ""
+ 
+   Timer {
+@@ -248,14 +248,15 @@
+       // The keyboard holds the deck open while the pointer passes through.
+       if (service.keyboardMode) return
+       service.commit(function() { service.expanded = false; service.openDeck = "" })
+-      service.releaseHeld()
++      // On a clear button, what is held waits until the pointer leaves it.
++      if (!service.holding()) service.releaseHeld()
+     }
+   }
+ 
+   // New cards wait while the deck is held open, so nothing moves mid-read.
+   property var held: []
+ 
+-  function holding() { return (pointerIn || keyboardMode) && expanded }
++  function holding() { return ((pointerIn || keyboardMode) && expanded) || clearAllHovered }
+ 
+   function releaseHeld() {
+     if (!held.length) return
+@@ -361,12 +362,15 @@
+     if (at < 0) return false
+     var place = layoutWith(true, Layout.groupKeyFor(toasts.get(at))).placements[key]
+     if (!place || place.hidden) return false
+-    var screen = null
++    return place.y + (place.height || Style.space(58)) <= deckRoom()
++  }
++
++  // How far down the deck can go before it leaves the screen.
++  function deckRoom() {
+     for (var s = 0; s < Quickshell.screens.length; s++)
+-      if (String(Quickshell.screens[s].name) === targetDisplayName) screen = Quickshell.screens[s]
+-    if (!screen) return true
+-    var room = screen.height - marginsFor(targetDisplayName).top - gap
+-    return place.y + (place.height || Style.space(58)) <= room
++      if (String(Quickshell.screens[s].name) === targetDisplayName)
++        return Quickshell.screens[s].height - marginsFor(targetDisplayName).top - clearAllRoom - gap
++    return Infinity
+   }
+ 
+   // Past cards that do not fit: the rest of a long deck can be out of reach
+@@ -888,6 +892,50 @@
+     layoutRevision += 1
+   }
+ 
++  // Every card in the deck, less any on their way out: shownKeys. The ones that
++  // can be read right now: visibleKeys, which leaves out the cards behind the
++  // front of a closed stack and those past the bottom of the screen, even in part.
++  readonly property var shownKeys: {
++    var out = []
++    for (var i = 0; i < layout.decks.length; i++)
++      for (var r = 0; r < layout.decks[i].rows.length; r++) out.push(layout.decks[i].rows[r].key)
++    return out
++  }
++  readonly property var visibleKeys: Layout.readable(layout, expanded ? openDeck : "", deckRoom())
++  readonly property int shownCount: shownKeys.length
++  readonly property int unseenCount: shownCount - visibleKeys.length
++
++  // The clear buttons come with the third card. They outstay it while the
++  // pointer is about, so closing cards one by one never moves the rest from
++  // under the pointer.
++  readonly property int clearAllFrom: 3
++  property bool clearAllShown: false
++  property bool clearAllHovered: false
++  property real clearAllRoom: 0      // what the deck moves down by for them
++  function updateClearAll() {
++    if (shownCount >= clearAllFrom) clearAllShown = true
++    else if (shownCount === 0 || !(expanded || clearAllHovered)) clearAllShown = false
++  }
++  // Deferred: a card being removed counts again for an instant (finishClose
++  // unmarks it before its row goes).
++  onShownCountChanged: Qt.callLater(updateClearAll)
++  onClearAllHoveredChanged: {
++    Qt.callLater(updateClearAll)
++    // Lets go of what was held, unless the pointer went on to the cards.
++    if (!clearAllHovered && !pointerIn) collapseGrace.restart()
++  }
++
++  // What the buttons do. Neither touches a card still held back, which nobody
++  // has seen. Clearing brings up the next cards under the same button, so the
++  // second half of a double click must not take those too.
++  Timer { id: clearPause; interval: 500 }
++  function clearCards(keys) {
++    if (clearPause.running) return
++    clearPause.restart()
++    stopKeyboard()
++    closeToasts(keys.slice(), "dismissed")
++  }
++
+   // Over a snapshot of the keys, never over the model's count: closeToast marks
+   // a row leaving rather than removing it, so a count loop never progresses.
+   function clearAll(reason, instant) {
+@@ -1642,7 +1690,11 @@
+       anchors { top: true; bottom: true; right: true }
+       implicitWidth: clipper.width + Style.space(10)
+ 
+-      mask: Region { item: surface.showingNotifications ? deck : null }
++      mask: Region {
++        item: surface.showingNotifications ? deck : null
++        Region { item: surface.showingNotifications && clearVisibleButton.shown ? clearVisibleButton : null }
++        Region { item: surface.showingNotifications && clearAllButton.shown ? clearAllButton : null }
++      }
+ 
+       Item {
+         focus: surface.takesKeyboard
+@@ -1663,8 +1715,48 @@
+         height: deck.y + deck.height + motionInset
+         clip: true
+ 
++        // Takes only what can be read, and the rest move up. It is the one in
++        // the corner, so clicking again and again never clears a card unseen.
++        ClearButton {
++          id: clearVisibleButton
++          anchors.right: parent.right
++          anchors.rightMargin: surface.margins.right
++          gap: service.gap
++          label: service.unseenCount > 0 ? I18n.t("notifications.clearVisible", "Clear visible (%1)") : I18n.t("notifications.clearAll", "Clear all (%1)")
++          count: service.visibleKeys.length
++          shown: service.clearAllShown
++          onRoomChanged: service.clearAllRoom = room
++          onClicked: service.clearCards(service.visibleKeys)
++        }
++
++        // Only while there are cards out of sight, which this takes as well.
++        ClearButton {
++          id: clearAllButton
++          anchors.right: clearVisibleButton.left
++          anchors.rightMargin: service.gap
++          label: I18n.t("notifications.clearAll", "Clear all (%1)")
++          count: service.shownCount
++          shown: service.clearAllShown && service.unseenCount > 0
++          onClicked: service.clearCards(service.shownKeys)
++        }
++
++        Binding {
++          target: service
++          property: "clearAllHovered"
++          value: clearVisibleButton.hovered || clearAllButton.hovered
++          when: surface.showingNotifications
++        }
++
+         Item {
+           id: deck
++          y: clearVisibleButton.room
++          Behavior on y {
++            NumberAnimation {
++              duration: Style.duration(service.leaveDuration)
++              easing.type: Easing.Bezier
++              easing.bezierCurve: Style.easeOut
++            }
++          }
+           anchors.right: parent.right
+           anchors.rightMargin: surface.margins.right
+           width: service.layout.width

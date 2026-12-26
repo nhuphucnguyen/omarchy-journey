@@ -23,6 +23,7 @@ Versions as of 2026-12-25.
 | [Audio](docs/audio.md) | Fix no sound from the built-in speakers | Apple Silicon (`j314s` / `AID8`) | By hand |
 | [Sleep](docs/sleep.md) | Track ~0.6 W overnight sleep drain (`dp2hdmi-pwren` on `27.2`) | Apple Silicon (`j314s`, fw `27.2`) | Investigating |
 | [Agents panel](docs/agents.md) | Show percentage left on subscription limit meters in the top bar | Any Omarchy | By hand |
+| [Notifications](docs/notifications.md) | Clear visible or all notifications with a click (`omacom/omarchy#24463`) | Any Omarchy | By hand |
 | [Gemini limits](docs/gemini.md) | Fix Gemini (Antigravity) sign-in and missing limits in the Agents panel | Omarchy 4.6.x with `agy` 1.6 | `patch-agy.sh` |
 
 ## Install
