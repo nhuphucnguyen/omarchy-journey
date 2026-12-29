@@ -1,0 +1,212 @@
+#!/usr/bin/python3 -I
+"""Bring the Omarchy menu into Switchblade as an extension.
+
+  switchblade-omarchy sync        rebuild the extension from the Omarchy menu
+  switchblade-omarchy run <id>    run one menu entry (used by the extension)
+  switchblade-omarchy open        toggle Switchblade, then refresh in the background
+"""
+import fcntl, json, os, re, shlex, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+
+HOME = os.path.expanduser("~")
+OMARCHY = os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy"
+SELF = os.path.join(HOME, ".local/bin/switchblade-omarchy")
+SWITCHBLADE = os.path.join(HOME, "Work/switchblade/.build/switchblade")
+PACK = os.path.join(HOME, ".config/switchblade/extensions/omarchy/switchblade.toml")
+CACHE = os.path.join(HOME, ".cache/switchblade-omarchy")
+ENTRIES = os.path.join(CACHE, "entries.json")
+MAX_AGE = 20  # seconds between refreshes triggered by opening the panel
+
+# Mirrors the providers map in Omarchy's shell/plugins/menu/Menu.qml.
+PROVIDERS = {
+    "fonts": ("c=$(omarchy-font-current); omarchy-font-list | while read -r f; do printf '%s\\t%s\\t%s\\n' \"$f\" \"$f\" \"$c\"; done", "omarchy-font-set "),
+    "power-profiles": ("c=$(powerprofilesctl get); omarchy-powerprofiles-list | while read -r p; do printf '%s\\t%s\\t%s\\n' \"$p\" \"$p\" \"$c\"; done", "omarchy-powerprofiles-set autodetect "),
+    "kernels": ("c=$(omarchy-kernel get); omarchy-kernel list | while read -r k; do printf '%s\\t%s\\t%s\\n' \"$k\" \"$k\" \"$c\"; done", "omarchy-kernel set "),
+    "snapshots": ("[[ $(omarchy-boot-backend) == systemd-boot ]] || exit 0; omarchy-snapshot list | while IFS=$'\\t' read -r n t; do printf '%s\\t%s\\t\\n' \"$t\" \"$n\"; done", "omarchy-launch-floating-terminal-with-presentation omarchy-snapshot boot "),
+    "languages": ("c=$(omarchy-language); omarchy-language list | while IFS=$'\\t' read -r n k e; do printf '%s\\t%s\\t%s\\t%s\\n' \"$n\" \"$k\" \"$c\" \"$e\"; done", "omarchy-language "),
+}
+
+# Only names Switchblade can draw on Linux. The longest matching id prefix wins.
+ICONS = {
+    "": "command", "apps": "square.grid.2x2", "appearance": "slider.horizontal.3",
+    "appearance.font": "textformat", "appearance.windows": "macwindow", "trigger": "play.fill",
+    "trigger.capture": "video.fill", "trigger.share": "arrow.up.right", "trigger.reminder": "timer",
+    "trigger.toggle": "checkmark.circle", "trigger.hardware": "cpu", "setup": "gearshape",
+    "setup.region": "globe", "setup.security": "lock.fill", "setup.config": "doc.text",
+    "install": "plus.circle", "remove": "trash", "update": "arrow.2.squarepath", "learn": "book",
+    "system": "app.badge", "system.lock": "lock.fill",
+}
+
+
+def bash(script, timeout=20):
+    try:
+        return subprocess.run(["bash", "-lc", script], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def read_menu(path):
+    try:
+        with open(path) as f:
+            text = f.read()
+    except FileNotFoundError:
+        return {}
+    text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
+
+
+def load_items():
+    items = read_menu(f"{OMARCHY}/default/omarchy/omarchy-menu.jsonc")
+    for key, value in read_menu(f"{HOME}/.config/omarchy/extensions/omarchy-menu.jsonc").items():
+        items[key] = {**items.get(key, {}), **value}
+    return items
+
+
+def as_list(value):
+    return value if isinstance(value, list) else [value] if value else []
+
+
+def add_provider_rows(items):
+    menus = [(i, v["provider"]) for i, v in items.items() if v.get("provider") in PROVIDERS]
+    with ThreadPoolExecutor(4) as pool:
+        outputs = list(pool.map(lambda m: bash(PROVIDERS[m[1]][0]), menus))
+    for (menu, provider), output in zip(menus, outputs):
+        for line in output.splitlines():
+            label, value, current, extra = (line.split("\t") + [""] * 4)[:4]
+            if not label.strip():
+                continue
+            value = value or label
+            row = base = f"{menu}." + (re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "item")
+            n = 2
+            while row in items:
+                row, n = f"{base}-{n}", n + 1
+            items[row] = {"label": label, "action": PROVIDERS[provider][1] + shlex.quote(value),
+                          "aliases": [extra] if extra else [], "current": value == current}
+
+
+def check_guards(items):
+    """Evaluate every distinct when/checked/disabled condition, a few shells at a time."""
+    exprs = sorted({v[k] for v in items.values() for k in ("when", "checked", "disabled") if v.get(k)})
+    workers = min(6, os.cpu_count() or 2)
+
+    def batch(offset):
+        lines = [f"( {exprs[i]}\n) >/dev/null 2>&1 && echo {i}" for i in range(offset, len(exprs), workers)]
+        return bash("\n".join(lines) + "\necho done", 45).split()
+
+    with ThreadPoolExecutor(workers) as pool:
+        results = list(pool.map(batch, range(workers)))
+    if any("done" not in r for r in results):
+        sys.exit("switchblade-omarchy: menu conditions did not finish; keeping the previous list")
+    return {exprs[int(i)] for r in results for i in r if i != "done"}
+
+
+def parents(key):
+    parts = key.split(".")
+    return [".".join(parts[:n]) for n in range(1, len(parts))]
+
+
+def quote(text):
+    return json.dumps(text, ensure_ascii=False)
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def sync():
+    os.makedirs(CACHE, exist_ok=True)
+    lock = open(os.path.join(CACHE, "lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    items = load_items()
+    add_provider_rows(items)
+    true = check_guards(items)
+    label = lambda i: items.get(i, {}).get("label", i.rsplit(".", 1)[-1])
+    shown = lambda i: not items.get(i, {}).get("when") or items[i]["when"] in true
+    visible = {i for i in items if all(shown(p) for p in parents(i) + [i])}
+    leaves = {i for i in visible if items[i].get("action") and items[i].get("disabled") not in true}
+    menus = {p for i in leaves for p in parents(i)} & visible
+    entries, commands = {}, []
+    for key in items:
+        if key not in leaves and key not in menus:
+            continue
+        item, above = items[key], [label(p) for p in parents(key)]
+        if key in leaves:
+            entries[key] = {k: item.get(k, "") for k in ("action", "when", "disabled")}
+            if key.startswith("install."):
+                title = f"Install {item['label']}"
+            elif key.startswith("remove."):
+                title = f"Remove {item['label']}"
+            elif len(above) > 1:
+                title = f"{above[-1]}: {item['label']}"
+            else:
+                title = item["label"]
+            if item.get("current") or item.get("checked") in true:
+                title += " ✓"
+            subtitle = " › ".join(["Omarchy"] + above)
+        else:
+            entries[key] = {"action": f"omarchy-menu summon {shlex.quote(key)}", "when": "", "disabled": ""}
+            title = " › ".join(above + [item["label"]]) + " …"
+            subtitle = "Open in Omarchy menu"
+        if item.get("description"):
+            subtitle += f" · {item['description']}"
+        icon = max((p for p in ICONS if not p or key == p or key.startswith(p + ".")), key=len)
+        words = [w.lower() for w in ["omarchy", item["label"], *above, *as_list(item.get("aliases"))]]
+        commands.append("\n".join([
+            "[[commands]]", f"name = {quote(key.replace('.', '_'))}", f"title = {quote(title)}",
+            f"subtitle = {quote(subtitle)}", f"icon = {quote(ICONS[icon])}",
+            "keywords = [" + ", ".join(quote(w) for w in dict.fromkeys(words)) + "]",
+            f"argv = [{quote(SELF)}, \"run\", {quote(key)}]", ""]))
+    if not leaves:
+        sys.exit("switchblade-omarchy: no menu entries found; keeping the previous list")
+    text = "\n".join(["# Generated by switchblade-omarchy. Edits are overwritten.", "schema = 1", 'slug = "omarchy"',
+                      'title = "Omarchy"', 'icon = "command"', "", "[capabilities]", "exec = true", "", *commands])
+    write(ENTRIES, json.dumps(entries))
+    try:
+        unchanged = open(PACK).read() == text
+    except FileNotFoundError:
+        unchanged = False
+    if not unchanged:
+        write(PACK, text)
+    write(os.path.join(CACHE, "synced"), "")
+    print(f"{len(leaves)} actions, {len(menus)} menus{' (unchanged)' if unchanged else ''}")
+
+
+def background(*args):
+    subprocess.Popen(list(args), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def run(key):
+    with open(ENTRIES) as f:
+        entry = json.load(f).get(key)
+    ok = entry is not None
+    for field, wanted in (("when", True), ("disabled", False)):
+        if ok and entry[field]:
+            ok = (subprocess.run(["bash", "-lc", entry[field]], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0) == wanted
+    if ok:
+        background("env", "-u", "MALLOC_CONF", "bash", "-lc", entry["action"])
+        time.sleep(1.5)  # let a quick toggle land before the list is rebuilt
+    else:
+        background("notify-send", "Omarchy", "That menu entry no longer applies. The list is being refreshed.")
+    background(SELF, "sync")
+
+
+def open_panel():
+    subprocess.run([SWITCHBLADE], stdin=subprocess.DEVNULL)
+    try:
+        age = time.time() - os.stat(os.path.join(CACHE, "synced")).st_mtime
+    except FileNotFoundError:
+        age = MAX_AGE
+    if age >= MAX_AGE:
+        background(SELF, "sync")
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["sync"]: sync()
+        case ["run", key]: run(key)
+        case ["open"]: open_panel()
+        case _: sys.exit(__doc__.strip())

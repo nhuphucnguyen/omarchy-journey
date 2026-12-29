@@ -24,11 +24,13 @@ Versions as of 2026-12-25.
 | [Sleep](docs/sleep.md) | Track ~0.6 W overnight sleep drain (`dp2hdmi-pwren` on `27.2`) | Apple Silicon (`j314s`, fw `27.2`) | Investigating |
 | [Agents panel](docs/agents.md) | Show percentage left on subscription limit meters in the top bar | Any Omarchy | By hand |
 | [Notifications](docs/notifications.md) | Clear visible or all notifications with a click (`omacom/omarchy#24463`) | Any Omarchy | By hand |
+| [Switchblade](docs/switchblade.md) | Second launcher on Alt+Shift+Space, with the Omarchy menu searchable in it | Any Omarchy; ARM needs a source build | `install.sh`, after building Switchblade |
 | [Gemini limits](docs/gemini.md) | Fix Gemini (Antigravity) sign-in and missing limits in the Agents panel | Omarchy 4.6.x with `agy` 1.6 | `patch-agy.sh` |
 
 ## Install
 
-Files under `config/` mirror `~/.config`. To link them into place:
+Files under `config/` mirror `~/.config`, and files under `bin/` go in
+`~/.local/bin`. To link them into place:
 
 ```bash
 ./install.sh
