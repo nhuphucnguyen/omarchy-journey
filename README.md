@@ -20,6 +20,7 @@ Versions as of 2026-12-25.
 | Topic | What | Scope | Applied by |
 |---|---|---|---|
 | [Touchpad](docs/touchpad.md) | Scroll and swipe between workspaces in the same direction as macOS | Any Omarchy laptop | `install.sh` |
+| [Touch ID](docs/touch-id.md) | Unlock the screen and use `sudo` with a fingerprint | Apple Silicon with Aurora (tested on `j314s`) | By hand |
 | [Windows](docs/windows.md) | Thin line between tiled windows, no gaps, and scrolling columns that fill the screen | Any Omarchy | `install.sh` |
 | [Audio](docs/audio.md) | Fix no sound from the built-in speakers | Apple Silicon (`j314s` / `AID8`) | By hand |
 | [Sleep](docs/sleep.md) | Track ~0.6 W overnight sleep drain (`dp2hdmi-pwren` on `27.2`) | Apple Silicon (`j314s`, fw `27.2`) | Investigating |
