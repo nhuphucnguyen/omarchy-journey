@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "phucnguyen.power-sounds",
+  "name": "Power Sounds",
+  "version": "1.0.0",
+  "author": "phucnguyen",
+  "description": "Plays a sound when the power is plugged in or unplugged",
+  "kinds": ["service"],
+  "entryPoints": { "service": "Service.qml" }
+}
