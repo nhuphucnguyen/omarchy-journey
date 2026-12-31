@@ -28,6 +28,7 @@ Versions as of 2026-12-25.
 | [Notifications](docs/notifications.md) | Clear visible or all notifications with a click (`omacom/omarchy#24463`) | Any Omarchy | By hand |
 | [Power sounds](docs/power-sounds.md) | Play a sound when the charger is plugged in or unplugged | Any Omarchy laptop | By hand |
 | [Switchblade](docs/switchblade.md) | Second launcher on Alt+Shift+Space, with the Omarchy menu searchable in it | Any Omarchy; ARM needs a source build | `install.sh`, after building Switchblade |
+| [Dictation (ASR)](docs/dictation.md) | Tried `tinyasr` and `omarchy-mlx` Whisper v3 Turbo for `en`+`vi`; staying on Superwhisper Cloud for now | Apple Silicon (`j314s`, 32 GB) | Notes only |
 | [Gemini limits](docs/gemini.md) | Fix Gemini (Antigravity) sign-in and missing limits in the Agents panel | Omarchy 4.6.x with `agy` 1.6 | `patch-agy.sh` |
 
 ## Install
