@@ -67,7 +67,7 @@ Removing the clone disables it, backs it up, and restores
 
 ## Notes
 
-- This is not linked by `install.sh` because `omarchy-plugin-validate` rejects
+- The dotfiles installer does not link this because `omarchy-plugin-validate` rejects
   symlinks inside plugin directories, and `~/.config/omarchy/shell.json` holds
   live shell state.
 - **After an Omarchy update:** the clone overrides

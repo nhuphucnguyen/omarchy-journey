@@ -9,7 +9,7 @@
 
 **Problem:** two-finger scrolling moved the opposite way to macOS.
 
-**Fix:** turn on natural scrolling in `config/hypr/input.lua`:
+**Fix:** turn on natural scrolling in `~/.config/hypr/input.lua`:
 
 ```lua
 hl.config({
@@ -21,8 +21,8 @@ hl.config({
 })
 ```
 
-This affects the touchpad only, not a mouse wheel. `./install.sh` links the
-file into `~/.config/hypr` and reloads Hyprland.
+This affects the touchpad only, not a mouse wheel. Hyprland reloads when the
+file is saved.
 
 **Check:**
 
@@ -40,7 +40,7 @@ hyprctl getoption input:touchpad:natural_scroll   # bool: true
 **Problem:** resting or brushing a finger on the touchpad clicked by accident.
 
 **Fix:** add `tap_to_click = false` to the same `touchpad` block in
-`config/hypr/input.lua`. Clicking now takes a physical press: one finger for
+`~/.config/hypr/input.lua`. Clicking now takes a physical press: one finger for
 left click, two for right click, three for middle click.
 
 **Check:**
@@ -64,7 +64,7 @@ separately in `/usr/share/omarchy/default/hypr/gestures.lua`, with left going to
 the previous workspace and right to the next. Upstream says this is the intended
 default ([omarchy#19170](https://github.com/omacom/omarchy/issues/19170)).
 
-**Fix:** replace those gestures in `config/hypr/input.lua` with ones that read
+**Fix:** replace those gestures in `~/.config/hypr/input.lua` with ones that read
 the scroll setting on every swipe:
 
 ```lua

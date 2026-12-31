@@ -20,7 +20,7 @@ omarchy hyprland window gaps toggle
 ```
 
 That brings back Omarchy's defaults, which took more space than we wanted, so
-`config/hypr/looknfeel.lua` drops the gaps and keeps a thin border:
+`~/.config/hypr/looknfeel.lua` drops the gaps and keeps a thin border:
 
 ```lua
 hl.config({
@@ -64,7 +64,7 @@ stayed empty on the left and right, on top of the gaps.
 **Cause:** Omarchy sets `column_width = 0.49`, so two columns cover only 98% of
 the screen.
 
-**Fix:** make each column exactly half, in `config/hypr/looknfeel.lua`:
+**Fix:** make each column exactly half, in `~/.config/hypr/looknfeel.lua`:
 
 ```lua
 hl.config({

@@ -70,7 +70,7 @@ While something is playing, the kernel log shows `Speaker protection granted`.
 
 ## Notes
 
-- This is system state, so `install.sh` does not apply it. Run the commands
+- This is system state, so the dotfiles installer does not apply it. Run the commands
   above again after a fresh install.
 - The audio packages were upgraded earlier the same day (`aurora-audio`
   4.1.aurora2-36 to -37). We did not confirm whether that is related.

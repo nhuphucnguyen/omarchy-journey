@@ -52,7 +52,7 @@ omarchy plugin remove phucnguyen.power-sounds
 
 ## Notes
 
-- `install.sh` doesn't install this, because Omarchy rejects symlinks inside
+- The dotfiles installer doesn't link this, because Omarchy rejects symlinks inside
   plugin folders. After editing the copy in this repo, run the `cp` line again,
   then `omarchy restart shell`: a plugin reload kept running the old code.
 - **Why not clone `omarchy.battery`:** it also handles low battery warnings,
