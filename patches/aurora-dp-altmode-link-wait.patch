@@ -1,0 +1,213 @@
+From 6cab9aaa5afd0036ed837135abfde4ee6130327b Mon Sep 17 00:00:00 2001
+From: oleksandr-antonenko
+ <961271+oleksandr-antonenko@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 15:02:49 +0200
+Subject: [PATCH] drm/apple: dcp: extend the DP Alt Mode link wait in the
+ reconnect work
+
+A Dell U3421WE on its own USB-C input never gets a picture on a T6050
+MacBook Pro: the firmware sends its first link configuration call about
+3.1 s after the connect, and the driver stops waiting after 2 s, releases
+the display and tries again, five times. With a wait long enough the
+firmware trains HBR3 on two lanes and the display comes up at once.
+
+Give a DP Alt Mode connect that runs from the Type-C reconnect work an
+8 s wait, as USB4 tunnels have there. Connects from other callers, which
+may hold the fabric lock, and the late-HPD, compact and DP-to-HDMI paths
+keep 2 s.
+
+An unplug cancels the reconnect work with the fabric lock held and ended
+the link wait early only for a tunnel. End it for every connect that
+checks its session after the wait, so the unplug does not sit out the
+longer wait. A sessionless connect would take the wake-up for a link: it
+is not woken and keeps 2 s.
+
+Refs #6531.
+
+Signed-off-by: oleksandr-antonenko <961271+oleksandr-antonenko@users.noreply.github.com>
+---
+ drivers/gpu/drm/apple/dcp.c                   | 21 +++++++++---
+ tools/asahi/dcp-crtc-release-tests.py         |  1 +
+ tools/asahi/t8132-v27-connect-tests.py        | 32 ++++++++++++++++++-
+ .../selftests/drivers/gpu/apple-dcp/edid.py   |  1 +
+ .../drivers/gpu/apple-dcp/lifecycle.py        |  7 +++-
+ 5 files changed, 56 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/gpu/drm/apple/dcp.c b/drivers/gpu/drm/apple/dcp.c
+index 334e8cac2..0cf5ce1db 100644
+--- a/drivers/gpu/drm/apple/dcp.c
++++ b/drivers/gpu/drm/apple/dcp.c
+@@ -3050,6 +3050,8 @@ int dcp_get_connector_type(struct platform_device *pdev)
+ 
+ #define DPTX_CONNECT_TIMEOUT msecs_to_jiffies(2000)
+ #define DPTX_TUNNEL_CONNECT_TIMEOUT msecs_to_jiffies(8000)
++/* Some DP Alt Mode sinks get their link configuration about 3 s after the connect. */
++#define DPTX_ALTMODE_CONNECT_TIMEOUT msecs_to_jiffies(8000)
+ #define DPTX_RECONNECT_DELAY msecs_to_jiffies(1000)
+ #define DPTX_RECONNECT_RETRIES 5
+ /* How long a T8132 dcpext's connect waits for late teardown answers. */
+@@ -3699,13 +3701,22 @@ static int dcp_dptx_connect_raw(struct apple_dcp *dcp, u32 port, bool *retryable
+ 	 * only when this connect runs from the Type-C reconnect work, off
+ 	 * the fabric lock (see dcp_tb_external()), and the firmware can
+ 	 * train before the wait ends. Late HPD and compact paths can
+-	 * intentionally time out here.
++	 * intentionally time out here. A DP Alt Mode connect from that work
++	 * gets a longer wait too: a connect that times out is released and
++	 * tried again, so a sink slower than the wait never links. An unplug
++	 * ends that wait (see dcp_dptx_drop_oob()) only for a connect with a
++	 * session, so a sessionless one keeps the short wait.
+ 	 */
+ 	if (dcp_uses_t6020_tunnel_flow(dcp) ||
+ 	    (dcp_is_usb4_output(dcp) &&
+ 	     (dcp->external || dcp_t8132_ext_hw(dcp)) &&
+ 	     !late_hpd && !compact))
+ 		timeout = DPTX_TUNNEL_CONNECT_TIMEOUT;
++	else if (dcp_is_typec_output(dcp) && !dcp->dptx_tunnel &&
++		 !dcp_typec_sessionless(dcp) &&
++		 current_work() == &dcp->typec_reconnect_wq.work &&
++		 !late_hpd && !compact && !dp2hdmi)
++		timeout = DPTX_ALTMODE_CONNECT_TIMEOUT;
+ 	else
+ 		timeout = DPTX_CONNECT_TIMEOUT;
+ 	/*
+@@ -5840,10 +5851,12 @@ static int dcp_dptx_drop_oob(struct platform_device *pdev, u32 port, bool unplug
+ 		/*
+ 		 * A connect of the revoked session in the reconnect work ends
+ 		 * its waits at once: the link wait (on a tunnel, whose link
+-		 * comes from nothing else) and the wait for an earlier
+-		 * release's answers. Each finds its session revoked.
++		 * comes from nothing else, and on any output whose connect
++		 * checks its session after the wait) and the wait for an
++		 * earlier release's answers. Each finds its session revoked.
++		 * A sessionless connect would take the wake-up for a link.
+ 		 */
+-		if (dcp->dptx_tunnel)
++		if (dcp->dptx_tunnel || !dcp_typec_sessionless(dcp))
+ 			complete(&dcp->dptxport[0].linkcfg_completion);
+ 		if (dcp->dptxep)
+ 			afk_late_replies_wake(dcp->dptxep);
+diff --git a/tools/asahi/dcp-crtc-release-tests.py b/tools/asahi/dcp-crtc-release-tests.py
+index 1b98c2172..4ca705473 100644
+--- a/tools/asahi/dcp-crtc-release-tests.py
++++ b/tools/asahi/dcp-crtc-release-tests.py
+@@ -236,6 +236,7 @@ static bool dcp_is_typec_output(struct apple_dcp *d) { (void)d; return true; }
+ static bool dcp_is_retained_external(struct apple_dcp *d) { (void)d; return false; }
+ static inline void dcp_fabric_pmp_idle(struct apple_dcp *d) { (void)d; }
+ static bool dcp_is_t8132_ext(struct apple_dcp *d) { (void)d; return false; }
++static bool dcp_typec_sessionless(struct apple_dcp *d) { (void)d; return false; }
+ static bool dcp_sink_metadata(struct apple_dcp *d) { (void)d; return false; }
+ static void dcp_desktop_metadata_new_sink(struct apple_dcp *d) { (void)d; }
+ static void dcp_mode_invalidate(void *s) { (void)s; }
+diff --git a/tools/asahi/t8132-v27-connect-tests.py b/tools/asahi/t8132-v27-connect-tests.py
+index b9cf1c3c4..8cd0e2f9b 100644
+--- a/tools/asahi/t8132-v27-connect-tests.py
++++ b/tools/asahi/t8132-v27-connect-tests.py
+@@ -131,8 +131,14 @@ MUTATIONS = {
+     'no-recheck-after-wait': ('dcp', '\tif (!dcp_connect_admitted(dcp, session, cable, recovery))\n\t\treturn -ESTALE;\n\tif (dcp->external) {',
+                               '\tif (!dcp_connect_session_valid(dcp, session, cable, recovery))\n\t\treturn -ESTALE;\n\tif (dcp->external) {'),
+     # The detach leaves the link wait to run out.
+-    'detach-no-link-wake': ('dcp', '\t\tif (dcp->dptx_tunnel)\n\t\t\tcomplete(&dcp->dptxport[0].linkcfg_completion);\n',
++    'detach-no-link-wake': ('dcp', '\t\tif (dcp->dptx_tunnel || !dcp_typec_sessionless(dcp))\n'
++                            '\t\t\tcomplete(&dcp->dptxport[0].linkcfg_completion);\n',
+                             ''),
++    # The detach ends the link wait of a tunnel only.
++    'detach-no-altmode-link-wake': ('dcp', '\t\tif (dcp->dptx_tunnel || !dcp_typec_sessionless(dcp))\n',
++                                    '\t\tif (dcp->dptx_tunnel)\n'),
++    # A DP Alt Mode connect from the reconnect work keeps the short link wait.
++    'altmode-short-link-wait': ('dcp', '\t\ttimeout = DPTX_ALTMODE_CONNECT_TIMEOUT;', '\t\ttimeout = DPTX_CONNECT_TIMEOUT;'),
+     # The deferred connect may wake a CRTC turned off.
+     'deferred-wakes-off-crtc': ('dcp', '\t */\n\tdcp->typec_reconnect_recovery = true;\n\tdcp_queue_typec_reconnect_locked(dcp, 0);',
+                                 '\t */\n\tdcp_queue_typec_reconnect_locked(dcp, 0);'),
+@@ -392,6 +398,9 @@ static void enable_delayed_work(struct delayed_work *w) { enable_work(&w->work);
+ #define to_delayed_work(w) container_of(w, struct delayed_work, work)
+ static void *system_freezable_wq;
+ static bool delayed_work_pending(struct delayed_work *w) { return w->pending; }
++/* The work this thread runs, as the workqueue tracks it. */
++static struct work_struct *running_work;
++static struct work_struct *current_work(void) { return running_work; }
+ static bool mod_delayed_work(void *wq, struct delayed_work *w, unsigned long delay)
+ {
+ 	(void)wq; (void)delay; w->pending = true; w->queued++; return false;
+@@ -842,7 +851,9 @@ static void run_work(void)
+ {
+ 	assert(!dcp->hpd_mutex.held && !dcp->tb_lock.held);
+ 	dcp->typec_reconnect_wq.pending = false;
++	running_work = &dcp->typec_reconnect_wq.work;
+ 	dcp_typec_reconnect_work(&dcp->typec_reconnect_wq.work);
++	running_work = NULL;
+ 	assert(!dcp->hpd_mutex.held && !dcp->tb_lock.held);
+ }
+ 
+@@ -934,6 +945,24 @@ static void connect_cases(void)
+ 	assert(!dcp->typec_reconnect_wq.pending && presents_lost == 1);
+ 	puts("ok connect: revoked during the link wait: the detach does not wait it out");
+ 
++	/* DP Alt Mode: the work waits longer for the link, and the detach ends that wait too. */
++	setup(&j713_27);
++	dcp->dptx_tunnel = false;
++	dcp_typec_attach_deferred(dcp);
++	link_comes = false;
++	run_work();
++	assert(link_waits == 1 && link_wait_spent == DPTX_ALTMODE_CONNECT_TIMEOUT);
++	assert(!dcp->dptxport[0].connected);
++	setup(&j713_27);
++	dcp->dptx_tunnel = false;
++	dcp_typec_attach_deferred(dcp);
++	link_comes = false;
++	at_link_wait = detach;
++	run_work();
++	assert(link_wait_spent == 0);
++	assert(!dcp->dptxport[0].connected && !dcp->typec_reconnect_wq.pending);
++	puts("ok connect: DP Alt Mode: a longer link wait in the work, ended at once by the detach");
++
+ 	/* DPMS off before the work starts, between calls, during the wait. */
+ 	setup(&j713_27);
+ 	dcp->typec_cable_connected = true;
+@@ -1751,6 +1780,7 @@ def build(tmp, name, sources):
+     unit = PRE.replace('/* AFK_TICKET */', TICKET) + define(sources['dcp'], 'DCP_T8132_ORPHAN_WAIT')
+     unit += define(sources['dcp'], 'DPTX_CONNECT_TIMEOUT')
+     unit += define(sources['dcp'], 'DPTX_TUNNEL_CONNECT_TIMEOUT')
++    unit += define(sources['dcp'], 'DPTX_ALTMODE_CONNECT_TIMEOUT')
+     unit += define(sources['dcp'], 'DPTX_RECONNECT_DELAY')
+     unit += define(sources['dcp'], 'DPTX_RECONNECT_RETRIES')
+     unit += define(sources['dcp'], 'DCP_LINKCFG_POLL_MS')
+diff --git a/tools/testing/selftests/drivers/gpu/apple-dcp/edid.py b/tools/testing/selftests/drivers/gpu/apple-dcp/edid.py
+index 6599b95fe..634cef15b 100644
+--- a/tools/testing/selftests/drivers/gpu/apple-dcp/edid.py
++++ b/tools/testing/selftests/drivers/gpu/apple-dcp/edid.py
+@@ -1637,6 +1637,7 @@ static bool dcp_is_typec_output(struct apple_dcp *dcp) { return dcp->is_typec; }
+ static bool dcp_has_panel(struct apple_dcp *dcp) { return dcp->has_panel; }
+ static bool dcp_is_retained_external(struct apple_dcp *dcp) { (void)dcp; return false; }
+ static bool dcp_is_t8132_ext(struct apple_dcp *dcp) { (void)dcp; return false; }
++static bool dcp_typec_sessionless(struct apple_dcp *dcp) { (void)dcp; return false; }
+ static bool dcp_sink_metadata(struct apple_dcp *dcp) { (void)dcp; return false; }
+ static bool dptx_service_available(struct dcp_dptxport *p) { return p->available && p->service; }
+ static void dcp_firmware_metadata_connection(struct apple_dcp *dcp, u64 gen, bool conn)
+diff --git a/tools/testing/selftests/drivers/gpu/apple-dcp/lifecycle.py b/tools/testing/selftests/drivers/gpu/apple-dcp/lifecycle.py
+index 755612ad3..dbdf87870 100644
+--- a/tools/testing/selftests/drivers/gpu/apple-dcp/lifecycle.py
++++ b/tools/testing/selftests/drivers/gpu/apple-dcp/lifecycle.py
+@@ -795,7 +795,7 @@ def bounce(root):
+          ' void *phy, *dev, *active_typec_route;\n'
+          ' int dptx_die, dptx_phy, dptx_dfp_port, connector_type;\n'
+          ' bool external, external_link_ready, crashed, rtkit_adopted, clamshell;\n'
+-         ' bool ext_idle_paused, ext272;' + ('' if '\n int fw_compat;' in unit else ' int fw_compat;') +
++         ' bool ext_idle_paused, ext272, dptx_tunnel;' + ('' if '\n int fw_compat;' in unit else ' int fw_compat;') +
+          ' struct { bool fw_14_7_endpoints; } hw;\n'
+          ' struct { bool active; } split;\n'
+          ' bool hdmi_hpd;')
+@@ -831,6 +831,11 @@ typedef uint8_t u8;
+ #define DCP_FIRMWARE_V_13_5 2
+ #define DPTX_CONNECT_TIMEOUT 2000
+ #define DPTX_TUNNEL_CONNECT_TIMEOUT 8000
++#define DPTX_ALTMODE_CONNECT_TIMEOUT 8000
++/* These connects run outside the reconnect work. */
++static void *current_work(void) { return NULL; }
++/* An H17P link has no session. */
++static bool dcp_typec_sessionless(struct apple_dcp *d) { (void)d; return true; }
+ static void mutex_lock(int *m) { (void)m; }
+ static void mutex_unlock(int *m) { (void)m; }
+ static bool dcp_is_usb4_output(struct apple_dcp *d) { (void)d; return false; }
+-- 
+2.98.0
+

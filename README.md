@@ -27,6 +27,8 @@ Versions as of 2026-12-25.
 | [Agents panel](docs/agents.md) | Show percentage left on subscription limit meters in the top bar | Any Omarchy | By hand |
 | [Notifications](docs/notifications.md) | Clear visible or all notifications with a click (`omacom/omarchy#24463`) | Any Omarchy | By hand |
 | [Power sounds](docs/power-sounds.md) | Play a sound when the charger is plugged in or unplugged | Any Omarchy laptop | By hand |
+| [External monitor](docs/display.md) | Patched display driver for no signal over USB-C | Aurora kernels without PR #7592 | `display-driver.sh` (not yet tried) |
+| [Local AI](docs/local-ai.md) | Qwen4 on the GPU: speed, pointer lag, and a Hyprland crash when GPU memory runs out | Apple Silicon (numbers for 32 GB) | Notes only |
 | [Switchblade](docs/switchblade.md) | Second launcher on Alt+Shift+Space, with the Omarchy menu searchable in it | Any Omarchy; ARM needs a source build | `install.sh`, after building Switchblade |
 | [Dictation (ASR)](docs/dictation.md) | Tried `tinyasr` and `omarchy-mlx` Whisper v3 Turbo for `en`+`vi`; staying on Superwhisper Cloud for now | Apple Silicon (`j314s`, 32 GB) | Notes only |
 | [Gemini limits](docs/gemini.md) | Fix Gemini (Antigravity) sign-in and missing limits in the Agents panel | Omarchy 4.6.x with `agy` 1.6 | `patch-agy.sh` |
@@ -48,8 +50,9 @@ after moving it, because the links point here.
 
 `omarchy update` replaces `/usr/share/omarchy`, so nothing here edits that
 folder. Our changes live in `~/.config`, which loads after Omarchy's defaults.
-The one exception is `patch-agy.sh`, which patches three Omarchy scripts in
-`/usr/bin` and has to be run again after an update.
+The exceptions are `patch-agy.sh`, which patches three Omarchy scripts in
+`/usr/bin` and has to be run again after an update, and `display-driver.sh`,
+which adds a patched display driver for the current kernel only.
 
 After an update, check that everything is still in place:
 
