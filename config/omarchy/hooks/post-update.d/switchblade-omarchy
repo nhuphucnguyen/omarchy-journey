@@ -1,3 +1,0 @@
-#!/bin/bash
-# Keep the Omarchy entries in Switchblade current after an update.
-"$HOME/.local/bin/switchblade-omarchy" sync
